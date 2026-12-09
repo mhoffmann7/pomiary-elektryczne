@@ -1,4 +1,4 @@
-const APP_VERSION='1.2.1';
+const APP_VERSION='1.3.0';
 /* =========================================================
    MAKIETA – aplikacja do protokołów z pomiarów instalacji
    Dane trzymane lokalnie w przeglądarce (bez serwera).
@@ -41,6 +41,13 @@ const OGLEDZINY = [
   {k:'n', q:'Środki ochrony przed zakłóceniami elektromagnetycznymi.', n:'PN-HD 60364-4-44 rozdz. 444'},
   {k:'o', q:'Połączenie części przewodzących dostępnych z układem uziemiającym.', n:'PN-HD 60364-4-41 rozdz. 411'},
   {k:'p', q:'Dobór i montaż oprzewodowania.', n:'PN-HD 60364-5-52 rozdz. 521 i 522'},
+  {k:'rb1', rb:1, q:'Obudowa rozdzielnicy budowlanej: stopień ochrony co najmniej IP44, zamknięcie, brak uszkodzeń mechanicznych, stabilne ustawienie.', n:'PN-HD 60364-7-704; PN-EN 61439-4'},
+  {k:'rb2', rb:1, q:'Urządzenie do odłączania zasilania rozdzielnicy (wyłącznik główny) – łatwo dostępne, z możliwością zablokowania w położeniu otwartym.', n:'PN-HD 60364-7-704'},
+  {k:'rb3', rb:1, q:'Obwody gniazd wtyczkowych do 32 A chronione wyłącznikami RCD o IΔn ≤ 30 mA.', n:'PN-HD 60364-7-704'},
+  {k:'rb4', rb:1, q:'Gniazda i wtyczki przemysłowe (PN-EN 60309) – stopień ochrony co najmniej IP44, oznaczenie napięcia, brak uszkodzeń, klapki zamykane.', n:'PN-HD 60364-7-704; PN-EN 60309'},
+  {k:'rb5', rb:1, q:'Przewody zasilające i przyłączeniowe oponowe, odporne na narażenia mechaniczne, bez uszkodzeń, chronione w miejscach przejazdów i przejść.', n:'PN-HD 60364-7-704'},
+  {k:'rb6', rb:1, q:'Oznakowanie rozdzielnicy: schemat, opis obwodów i zabezpieczeń, znaki ostrzegawcze, dane osoby odpowiedzialnej.', n:'PN-HD 60364-5-51 rozdz. 514'},
+  {k:'rb7', rb:1, q:'Połączenie zacisku ochronnego rozdzielnicy z uziomem; stan przewodu uziemiającego i zacisków.', n:'PN-HD 60364-5-54'},
   {k:'grz', heat:1, q:'Ogrzewanie elektryczne: montaż zgodnie z instrukcją producenta (ekran przewodu grzejnego połączony z PE, czujnik temperatury, regulator, RCD ≤ 30 mA).', n:'Instrukcja montażu producenta'}
 ];
 
@@ -217,11 +224,17 @@ function izoDone(o,p){
 }
 /* --- pętla zwarcia: punkty pomiarowe (gniazda, wypusty) powiązane z obwodem --- */
 function pkts(o){ return o.pkt||[]; }
-function evZsVal(o,zsRaw){
-  const zs=num(zsRaw), ia=iaFor(o);
+/* współczynnik uwzględniający nagrzewanie przewodów przy zwarciu (pomiar w „zimnej” instalacji)
+   PN-HD 60364-6, zał. D.6.4.3.7.3: Zs(m) ≤ 2/3 · U0/Ia */
+const ZS_K = {'1':{k:1, t:'brak (Zs ≤ U₀/Ia)'}, '0.667':{k:2/3, t:'2/3 – PN-HD 60364-6, zał. D.6.4.3.7.3'}, 'wlasny':{k:null, t:'własny współczynnik'}};
+function kZs(p){ p=p||P(); const sel=p.zsK||'1'; if(sel==='wlasny'){ const v=num(p.zsKval); return (v&&v>0&&v<=1)?v:1; } return (ZS_K[sel]||ZS_K['1']).k; }
+function kZsText(p){ p=p||P(); const k=kZs(p); if(k===1) return ''; return (p.zsK==='0.667'?'2/3':fmt(k,2)); }
+function zaFor(o,p){ const ia=iaFor(o); return ia ? kZs(p)*U0/ia : null; }
+function evZsVal(o,zsRaw,p){
+  const zs=num(zsRaw), za=zaFor(o,p);
   if(zs===null) return {s:'none',t:'brak'};
-  if(!ia) return {s:'warn',t:'brak danych zabezp.'};
-  return zs<=U0/ia ? {s:'ok',t:'Zs ≤ Za'} : {s:'bad',t:'Zs > Za'};
+  if(!za) return {s:'warn',t:'brak danych zabezp.'};
+  return zs<=za ? {s:'ok',t:'Zs ≤ Za'} : {s:'bad',t:'Zs > Za'};
 }
 function zsMax(o){ // najwyższa zmierzona Zs w obwodzie (decyduje o ocenie)
   if(!pkts(o).length) return num(o.zs);
@@ -312,7 +325,7 @@ function badge(e){ return `<span class="badge b-${e.s==='none'?'none':e.s}">${e.
 
 /* ---------------- kompletność kroków ---------------- */
 function oglItems(p){
-  return OGLEDZINY.filter(i=> i.heat ? p.obwody.some(o=>o.typ==='ogrz') : (p.oglPelny || i.base));
+  return OGLEDZINY.filter(i=> i.heat ? p.obwody.some(o=>o.typ==='ogrz') : i.rb ? p.szablon==='rb' : (p.oglPelny || i.base));
 }
 function stepStatus(id,p){
   const ob=p.obwody;
@@ -344,7 +357,7 @@ function nextNumber(today){
 function newProtocol(){
   const today=new Date().toISOString().slice(0,10);
   return {id:uid(), nr:nextNumber(today), adres:'', uzytkownik:'', data:today, uklad:'TN-C-S', rodzaj:'', pogoda:'',
-    obwody:[], rcd:[], uz:[], uzNd:false, ogl:{}, oglPelny:false, cigLimit:'1', izoU:'500', cigTryb:'zs', wyr:[], wyrNd:false, photos:[],
+    obwody:[], rcd:[], uz:[], uzNd:false, ogl:{}, oglPelny:false, cigLimit:'1', izoU:'500', cigTryb:'zs', zsK:'0.667', wyr:[], wyrNd:false, photos:[], szablon:'',
     skipped:[], uwagi:'', orzeczenie:'', nastepne:addYear(today), step:'dane', created:Date.now(), wyk:wykSnap(wykDef())};
 }
 function sampleProtocol(){
@@ -446,7 +459,36 @@ function copyProt(id){
 }
 function askDelProt(id){ const p=S.protocols.find(x=>x.id===id); closeModal(); confirmBox('Usunąć protokół '+(p&&p.nr?p.nr+' ':'')+'wraz ze zdjęciami? Tej operacji nie można cofnąć.',`delProt('${id}')`); }
 function delProt(id){ S.protocols=S.protocols.filter(p=>p.id!==id); if(S.cur===id) S.cur=null; save(); render(); toast('Usunięto protokół'); }
-function createProt(){ const p=newProtocol(); S.protocols.push(p); S.cur=p.id; save(); view={name:'wizard'}; render(); }
+function createProt(){
+  modal(`<h3>Nowy protokół</h3><p class="small muted" style="margin-top:0">Wybierz rodzaj – szablon wstawia typowe obwody, wyłączniki i punkty oględzin, które potem zmienisz.</p>
+   <button class="btn block" style="margin-bottom:8px;justify-content:flex-start;text-align:left" onclick="closeModal();createProtOf('')"><span><b>Instalacja w budynku</b><br><span class="small muted">pusty protokół</span></span></button>
+   <button class="btn block" style="margin-bottom:8px;justify-content:flex-start;text-align:left" onclick="closeModal();createProtOf('rb')"><span><b>Rozdzielnica budowlana (plac budowy)</b><br><span class="small muted">gniazda 230/400 V, RCD, uziemienie RB, oględziny wg PN-HD 60364-7-704</span></span></button>
+   <button class="btn ghost block" onclick="closeModal()">Anuluj</button>`);
+}
+function createProtOf(kind){ const p= kind==='rb' ? rbProtocol() : newProtocol(); S.protocols.push(p); S.cur=p.id; save(); view={name:'wizard'}; render(); }
+function rbProtocol(){
+  const p=newProtocol();
+  Object.assign(p,{szablon:'rb', uklad:'TN-S', adres:'', rbNr:'', rbTyp:'', rbZasilanie:''});
+  const q1=uid(), q2=uid(), q3=uid();
+  p.rcd=[
+    {id:q1, sym:'Q1', typ:'A', char:'G', In:'40', idn:'30'},
+    {id:q2, sym:'Q2', typ:'A', char:'G', In:'40', idn:'30'},
+    {id:q3, sym:'Q3', typ:'A', char:'G', In:'63', idn:'300'}
+  ];
+  const ob=(sym,nazwa,typ,ch,In,rcd,pk)=>({id:uid(), rozdz:'RB', sym, nazwa, typ, zab:{char:ch,In:String(In)}, rcd, izo:{}, cig:'', zs:'', photos:[], opis:'',
+     pkt:(pk||[]).map(n=>({id:uid(), nazwa:n, zs:''}))});
+  p.obwody=[
+    ob('WLZ','Zasilanie rozdzielnicy RB','wlz','gG',63,''),
+    ob('F1','Gniazda 230 V 16 A','1f','B',16,q1,['Gniazdo 230 V nr 1','Gniazdo 230 V nr 2','Gniazdo 230 V nr 3','Gniazdo 230 V nr 4']),
+    ob('F2','Gniazdo 400 V 16 A (5P)','3f','C',16,q2,['Gniazdo 400 V 16 A']),
+    ob('F3','Gniazdo 400 V 32 A (5P)','3f','C',32,q2,['Gniazdo 400 V 32 A']),
+    ob('F4','Gniazdo 400 V 63 A (5P)','3f','C',63,q3,['Gniazdo 400 V 63 A']),
+    ob('F5','Oświetlenie terenu budowy','1f','B',10,q1,[])
+  ];
+  p.uz=[{id:uid(), sym:'Uziom rozdzielnicy RB', met:'Techniczna (3-przewodowa)', r:'', lim:''}];
+  p.wyr=[{id:uid(), nazwa:'Zacisk PE rozdzielnicy – uziom', r:'', lim:''}];
+  return p;
+}
 function createSample(){ const p=sampleProtocol(); S.protocols.push(p); S.cur=p.id; save(); view={name:'wizard'}; render(); }
 function openProt(id){ S.cur=id; save(); view={name:'wizard'}; render(); }
 function goHome(){ view={name:'home'}; render(); }
@@ -563,6 +605,8 @@ function vDane(p){
   ${sel('uklad','Układ sieci',['TN-C-S','TN-S','TN-C','TT','IT'])}
   ${sel('rodzaj','Rodzaj pomiarów',['Odbiorcze (powykonawcze)','Okresowe','Po modernizacji / rozbudowie'])}
   ${f('pogoda','Pogoda','np. słonecznie, sucho')}</div>
+  ${p.szablon==='rb'?`<div class="card"><h3>Rozdzielnica budowlana</h3>${f('rbNr','Oznaczenie / nr fabryczny rozdzielnicy','np. RB-1, nr 12345')}${f('rbTyp','Producent i typ rozdzielnicy')}${f('rbZasilanie','Zasilanie rozdzielnicy','np. ze złącza ZK-1, przewód H07RN-F 5×16')}
+   <p class="small muted" style="margin:0">Instalacja na terenie budowy – wymagania PN-HD 60364-7-704. Datę następnego badania ustal według przepisów i ustaleń z kierownikiem budowy (krok „Orzeczenie”).</p></div>`:''}
   <div class="card"><h3>Wykonawca i przyrząd</h3>
   <label class="f"><span>Pomiary wykonał</span><select onchange="pickWyk(this.value)">${S.wykonawcy.map(w=>`<option value="${w.id}" ${W(p).id===w.id?'selected':''}>${esc(w.osoba||'(bez nazwy)')}${w.firma?' – '+esc(w.firma):''}</option>`).join('')}</select></label>
   ${wykKv(W(p))}${wzorcWarn(W(p),p.data)}
@@ -781,7 +825,7 @@ function izoAllMax(id){ const o=obById(id); const mx=izoMax(P()); izoPairs(o).fo
 
 /* ---------------- krok: pętla zwarcia ---------------- */
 function vZs(p){
-  const rows=p.obwody.map(o=>{ const ia=iaFor(o); const za=ia?U0/ia:null; const z=num(o.zs); const P_=pkts(o);
+  const rows=p.obwody.map(o=>{ const ia=iaFor(o); const za=zaFor(o,p); const z=num(o.zs); const P_=pkts(o);
     const pointRows=P_.map(x=>{ const zz=num(x.zs); return `<div class="card" style="background:#fafbfc;padding:10px;margin-bottom:8px">
         <div class="row" style="margin-bottom:6px"><input type="text" class="grow" value="${esc(x.nazwa)}" aria-label="Nazwa punktu pomiarowego" oninput="setPkt('${o.id}','${x.id}','nazwa',this.value)"><span id="ev-pkt-${x.id}">${badge(evZsVal(o,x.zs))}</span></div>
         <div class="row"><div class="grow">${measInput(x.zs,`setPkt('${o.id}','${x.id}','zs',this.value)`,o.sym+' '+x.nazwa+' Zs',`ocrPkt('${o.id}','${x.id}')`)}</div>
@@ -795,7 +839,11 @@ function vZs(p){
      ${P_.length?`<div class="small muted" style="margin-bottom:6px">Punkty pomiarowe (${P_.length})${zm!==null?` · najwyższa Zs: <b>${fmt(zm)} Ω</b>`:''}</div>${pointRows}`:single}
      <div class="btns" style="margin-top:8px"><button class="btn sm" onclick="addPkt('${o.id}','Gniazdo')">${ico('plus')} Gniazdo</button><button class="btn sm" onclick="addPkt('${o.id}','Punkt')">${ico('plus')} Inny punkt</button><button class="btn sm ghost" onclick="addPktMany('${o.id}')">Kilka gniazd…</button></div></div>`; }).join('');
   return `<h2>Impedancja pętli zwarcia</h2><p class="lead">Skuteczność samoczynnego wyłączenia zasilania (PN-HD 60364-4-41). Mierz w gniazdach i punktach obwodu – o ocenie obwodu decyduje najwyższa zmierzona Zs.</p>
-   <div class="info">U₀ = 230 V. Warunek: <b>Zs ≤ Za = U₀ / Ia</b>. Ia: B = 5×In, C = 10×In, D = 20×In (t ≤ 0,4 s); gG – tabela dla 5 s (wartości orientacyjne, do weryfikacji). Aplikacja liczy Za sama – bez ręcznych przeliczeń.</div>${rows}`;
+   <div class="card"><div class="small" style="margin-bottom:6px">Współczynnik dla pomiaru w „zimnej” instalacji</div>
+    <select aria-label="Współczynnik korekcyjny" onchange="setP('zsK',this.value);render()">${Object.entries(ZS_K).map(([k,v])=>`<option value="${k}" ${(p.zsK||'1')===k?'selected':''}>${v.t}</option>`).join('')}</select>
+    ${(p.zsK==='wlasny')?`<div class="row" style="margin-top:8px"><span class="grow small">Za = k · U₀/Ia, k =</span><input class="num" style="width:90px" inputmode="decimal" value="${esc(p.zsKval||'')}" placeholder="np. 0,8" onchange="setP('zsKval',this.value);render()" aria-label="Własny współczynnik k"></div>`:''}
+    <p class="small muted" style="margin:8px 0 0">Pomiar wykonuje się małym prądem w temperaturze otoczenia, a przy zwarciu przewody się nagrzewają i ich rezystancja rośnie. Wg PN-HD 60364-6 (zał. D.6.4.3.7.3) wymaganie jest spełnione, gdy Zs(m) ≤ 2/3 · U₀/Ia; przy przekroczeniu możliwa jest dokładniejsza ocena (pomiar Ze i rezystancji przewodów z przeliczeniem na temperaturę).</p></div>
+   <div class="info">U₀ = 230 V. Warunek: <b>Zs ≤ Za = ${kZs(p)!==1?kZsText(p)+' · ':''}U₀ / Ia</b>. Ia: B = 5×In, C = 10×In, D = 20×In (t ≤ 0,4 s); gG – tabela dla 5 s (wartości orientacyjne, do weryfikacji). Aplikacja liczy Za sama – bez ręcznych przeliczeń.</div>${rows}`;
 }
 function addPkt(oid,kind,silent){
   const o=obById(oid); o.pkt=o.pkt||[];
@@ -824,7 +872,7 @@ function ocrPkt(oid,pid){ ocrDialog('Ω', v=>{ setPkt(oid,pid,'zs',v); render();
 
 /* ---------------- krok: RCD ---------------- */
 function vRcd(p){
-  const warns=p.obwody.filter(o=>o.typ==='ogrz').map(o=>{ const r=p.rcd.find(x=>x.id===o.rcd);
+  const warns=rbRcdIssues(p).map(t=>`<div class="badbox">${esc(t)}</div>`).join('')+p.obwody.filter(o=>o.typ==='ogrz').map(o=>{ const r=p.rcd.find(x=>x.id===o.rcd);
     if(!r) return `<div class="badbox">Obwód ogrzewania <b>${esc(o.sym)}</b> nie jest przypisany do RCD – instrukcja producenta wymaga RCD o IΔn ≤ 30 mA.</div>`;
     if(num(r.idn)>30) return `<div class="badbox">Obwód ogrzewania <b>${esc(o.sym)}</b> jest za RCD ${esc(r.sym)} o IΔn ${esc(r.idn)} mA – wymagane ≤ 30 mA.</div>`;
     return `<div class="info">Obwód ogrzewania <b>${esc(o.sym)}</b> za RCD ${esc(r.sym)} (${esc(r.idn)} mA) – wymaganie producenta spełnione.</div>`; }).join('');
@@ -905,15 +953,25 @@ function vGrz(p){
 }
 
 /* ---------------- krok: orzeczenie ---------------- */
-function collectFindings(p){
+function rbRcdIssues(p){ // PN-HD 60364-7-704: gniazda do 32 A – RCD ≤ 30 mA
+  if(p.szablon!=='rb') return [];
   const out=[];
+  p.obwody.filter(o=>o.typ!=='wlz' && num((o.zab||{}).In)<=32 && /gniazd/i.test((o.nazwa||'')+' '+pkts(o).map(x=>x.nazwa).join(' '))).forEach(o=>{
+    const r=p.rcd.find(x=>x.id===o.rcd);
+    if(!r) out.push(`${o.sym} ${o.nazwa}: obwód gniazd do 32 A bez wyłącznika RCD – wymagany RCD o IΔn ≤ 30 mA (PN-HD 60364-7-704).`);
+    else if(num(r.idn)>30) out.push(`${o.sym} ${o.nazwa}: obwód gniazd do 32 A za RCD ${r.sym} o IΔn ${r.idn} mA – wymagany IΔn ≤ 30 mA (PN-HD 60364-7-704).`);
+  });
+  return out;
+}
+function collectFindings(p){
+  const out=[...rbRcdIssues(p)];
   oglItems(p).forEach((it,i)=>{ const a=p.ogl[it.k]||{}; if(a.v==='nie') out.push(`Oględziny p. ${i+1}: ${it.q.replace(/\.$/,'')} – NIE SPEŁNIA${a.uwaga?': '+a.uwaga:''}.`); });
   p.obwody.forEach(o=>{
     if(filled(o.cig) && evCig(o,p).s==='bad') out.push(`${o.sym} ${o.nazwa}: ciągłość PE ${o.cig} Ω – ocena negatywna.`);
     if(evIzoRaw(o,p).s==='bad') out.push(`${o.sym} ${o.nazwa}: rezystancja izolacji ${evIzoRaw(o,p).t}.`);
-    if(evZs(o).s==='bad'){ const ia=iaFor(o);
-      if(pkts(o).length) pkts(o).filter(x=>evZsVal(o,x.zs).s==='bad').forEach(x=>out.push(`${o.sym} ${o.nazwa} – ${x.nazwa}: Zs = ${x.zs} Ω > Za = ${fmt(U0/ia)} Ω – brak skutecznej ochrony przez samoczynne wyłączenie.`));
-      else out.push(`${o.sym} ${o.nazwa}: Zs = ${o.zs} Ω > Za = ${fmt(U0/ia)} Ω – brak skutecznej ochrony przez samoczynne wyłączenie.`); }
+    if(evZs(o).s==='bad'){ const za=zaFor(o,p), kt=kZsText(p)?' (z uwzględnieniem współczynnika '+kZsText(p)+')':'';
+      if(pkts(o).length) pkts(o).filter(x=>evZsVal(o,x.zs,p).s==='bad').forEach(x=>out.push(`${o.sym} ${o.nazwa} – ${x.nazwa}: Zs = ${x.zs} Ω > Za = ${fmt(za)} Ω${kt} – brak skutecznej ochrony przez samoczynne wyłączenie.`));
+      else out.push(`${o.sym} ${o.nazwa}: Zs = ${o.zs} Ω > Za = ${fmt(za)} Ω${kt} – brak skutecznej ochrony przez samoczynne wyłączenie.`); }
     if(o.typ==='ogrz') ETAPY.forEach(([k,l])=>{ if(evEtap(o,k).s==='bad') out.push(`${o.sym} przewód grzejny (${l.toLowerCase()}): ${evEtap(o,k).t}.`); });
   });
   p.rcd.forEach(r=>{ if(evRcd(r).s==='bad') out.push(`RCD ${r.sym}: ${evRcd(r).t}.`); });

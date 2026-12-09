@@ -18,13 +18,16 @@ function protocolModel(p){
       ...(g?[{text:'pomiar grupowy: '+g.nazwa, colSpan:pairs3.length}]:o.izoMet==='zw'?[{text:IZO_ZW[o.typ]+': '+val((o.izo||{})[IZO_ZW[o.typ]]), colSpan:pairs3.length}]:pairs3.map(k=>val((o.izo||{})[k]))), ev(evIzo(o,p))]; }), {wide:true, nameCol:2});
 
   B.push({t:'title', text:'PROTOKÓŁ NR '+(p.nr||'…')});
-  B.push({t:'sub', text:'z kontroli stanu technicznego i badań instalacji elektrycznej do 1 kV\nzgodnie z PN-HD 60364-6:2016 „Sprawdzanie”'});
+  B.push({t:'sub', text: p.szablon==='rb'
+    ? 'z kontroli stanu technicznego i badań instalacji elektrycznej rozdzielnicy budowlanej (teren budowy)\nzgodnie z PN-HD 60364-6:2016 „Sprawdzanie” i PN-HD 60364-7-704'
+    : 'z kontroli stanu technicznego i badań instalacji elektrycznej do 1 kV\nzgodnie z PN-HD 60364-6:2016 „Sprawdzanie”'});
   T(null,[
     ['Adres / obiekt',val(p.adres)],['Użytkownik obiektu',val(p.uzytkownik)],['Data pomiarów',val(p.data)],
     ['Układ sieci',val(p.uklad)],['Rodzaj pomiarów',val(p.rodzaj)],['Pogoda',val(p.pogoda)],
     ['Pomiary wykonał',(w.osoba||'–')+(w.firma?', '+w.firma:'')+(w.nip?', NIP: '+w.nip:'')],
     ['Nr uprawnień',val(w.upr)],
-    ['Przyrząd pomiarowy',(w.miernik||'–')+(w.wzorc?' (świadectwo wzorcowania ważne do '+w.wzorc+')':'')]
+    ['Przyrząd pomiarowy',(w.miernik||'–')+(w.wzorc?' (świadectwo wzorcowania ważne do '+w.wzorc+')':'')],
+    ...(p.szablon==='rb'?[['Rozdzielnica budowlana',[p.rbNr,p.rbTyp].filter(Boolean).join(', ')||'–'],['Zasilanie rozdzielnicy',val(p.rbZasilanie)]]:[])
   ],{kv:true});
 
   H('Oględziny instalacji');
@@ -57,11 +60,14 @@ function protocolModel(p){
   if(!ob1.length&&!ob3.length) Pp('Brak obwodów.');
 
   H('Badanie impedancji pętli zwarcia');
-  Pp('U₀ = 230 V; warunek Zs ≤ Za = U₀/Ia (PN-HD 60364-4-41).',{small:true});
+  Pp(kZs(p)!==1
+    ? `U₀ = 230 V; warunek Zs ≤ Za = ${kZsText(p)} · U₀/Ia – uwzględniono wzrost rezystancji przewodów przy nagrzaniu w czasie zwarcia (pomiar w temperaturze otoczenia; ${p.zsK==='0.667'?'PN-HD 60364-6, zał. D.6.4.3.7.3':'współczynnik przyjęty przez wykonującego pomiary'}).`
+    : 'U₀ = 230 V; warunek Zs ≤ Za = U₀/Ia (PN-HD 60364-4-41).',{small:true});
   { let lp=0; const rowsZ=[];
     p.obwody.forEach(o=>{ const ia=iaFor(o); const zab=[(o.zab||{}).char||'',String((o.zab||{}).In||''),ia?fmt(ia,0):'–'];
-      const row=(nazwa,zsRaw,e)=>{ const z=num(zsRaw); rowsZ.push([String(++lp),o.sym,nazwa,...zab,val(zsRaw),ia?fmt(U0/ia):'–',z?fmt(U0/z,0):'–',ev(e)]); };
-      if(pkts(o).length) pkts(o).forEach(x=>row(o.nazwa+' – '+x.nazwa, x.zs, evZsVal(o,x.zs)));
+      const za=zaFor(o,p);
+      const row=(nazwa,zsRaw,e)=>{ const z=num(zsRaw); rowsZ.push([String(++lp),o.sym,nazwa,...zab,val(zsRaw),za?fmt(za):'–',z?fmt(U0/z,0):'–',ev(e)]); };
+      if(pkts(o).length) pkts(o).forEach(x=>row(o.nazwa+' – '+x.nazwa, x.zs, evZsVal(o,x.zs,p)));
       else row(o.nazwa, o.zs, evZs(o)); });
     T(['Lp.','Symbol','Miejsce pomiaru','Typ','In [A]','Ia [A]','Zs [Ω]','Za [Ω]','Ik [A]','Ocena'], rowsZ, {nameCol:2}); }
 
