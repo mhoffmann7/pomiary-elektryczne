@@ -1,4 +1,4 @@
-const APP_VERSION='1.3.0';
+const APP_VERSION='1.3.1';
 /* =========================================================
    MAKIETA – aplikacja do protokołów z pomiarów instalacji
    Dane trzymane lokalnie w przeglądarce (bez serwera).
@@ -47,6 +47,7 @@ const OGLEDZINY = [
   {k:'rb4', rb:1, q:'Gniazda i wtyczki przemysłowe (PN-EN 60309) – stopień ochrony co najmniej IP44, oznaczenie napięcia, brak uszkodzeń, klapki zamykane.', n:'PN-HD 60364-7-704; PN-EN 60309'},
   {k:'rb5', rb:1, q:'Przewody zasilające i przyłączeniowe oponowe, odporne na narażenia mechaniczne, bez uszkodzeń, chronione w miejscach przejazdów i przejść.', n:'PN-HD 60364-7-704'},
   {k:'rb6', rb:1, q:'Oznakowanie rozdzielnicy: schemat, opis obwodów i zabezpieczeń, znaki ostrzegawcze, dane osoby odpowiedzialnej.', n:'PN-HD 60364-5-51 rozdz. 514'},
+  {k:'rb8', rb:1, tncs:1, q:'Układ TN-C-S: rozdział przewodu PEN na PE i N w rozdzielnicy (zacisk/szyna PEN), połączenie PE z uziomem, brak ponownego połączenia N z PE za punktem rozdziału, oznaczenie PEN (zielono-żółty z niebieskimi końcówkami).', n:'PN-HD 60364-5-54; PN-HD 60364-5-51 p. 514.3'},
   {k:'rb7', rb:1, q:'Połączenie zacisku ochronnego rozdzielnicy z uziomem; stan przewodu uziemiającego i zacisków.', n:'PN-HD 60364-5-54'},
   {k:'grz', heat:1, q:'Ogrzewanie elektryczne: montaż zgodnie z instrukcją producenta (ekran przewodu grzejnego połączony z PE, czujnik temperatury, regulator, RCD ≤ 30 mA).', n:'Instrukcja montażu producenta'}
 ];
@@ -325,7 +326,7 @@ function badge(e){ return `<span class="badge b-${e.s==='none'?'none':e.s}">${e.
 
 /* ---------------- kompletność kroków ---------------- */
 function oglItems(p){
-  return OGLEDZINY.filter(i=> i.heat ? p.obwody.some(o=>o.typ==='ogrz') : i.rb ? p.szablon==='rb' : (p.oglPelny || i.base));
+  return OGLEDZINY.filter(i=> i.heat ? p.obwody.some(o=>o.typ==='ogrz') : i.rb ? (p.szablon==='rb' && (!i.tncs || p.uklad==='TN-C-S')) : (p.oglPelny || i.base));
 }
 function stepStatus(id,p){
   const ob=p.obwody;
@@ -468,7 +469,7 @@ function createProt(){
 function createProtOf(kind){ const p= kind==='rb' ? rbProtocol() : newProtocol(); S.protocols.push(p); S.cur=p.id; save(); view={name:'wizard'}; render(); }
 function rbProtocol(){
   const p=newProtocol();
-  Object.assign(p,{szablon:'rb', uklad:'TN-S', adres:'', rbNr:'', rbTyp:'', rbZasilanie:''});
+  Object.assign(p,{szablon:'rb', uklad:'', adres:'', rbNr:'', rbTyp:'', rbZasilanie:''});
   const q1=uid(), q2=uid(), q3=uid();
   p.rcd=[
     {id:q1, sym:'Q1', typ:'A', char:'G', In:'40', idn:'30'},
@@ -606,6 +607,7 @@ function vDane(p){
   ${sel('rodzaj','Rodzaj pomiarów',['Odbiorcze (powykonawcze)','Okresowe','Po modernizacji / rozbudowie'])}
   ${f('pogoda','Pogoda','np. słonecznie, sucho')}</div>
   ${p.szablon==='rb'?`<div class="card"><h3>Rozdzielnica budowlana</h3>${f('rbNr','Oznaczenie / nr fabryczny rozdzielnicy','np. RB-1, nr 12345')}${f('rbTyp','Producent i typ rozdzielnicy')}${f('rbZasilanie','Zasilanie rozdzielnicy','np. ze złącza ZK-1, przewód H07RN-F 5×16')}
+   <p class="small muted" style="margin:0 0 6px">Wybierz układ sieci powyżej (TN-S lub TN-C-S – przy TN-C-S w oględzinach pojawi się punkt o rozdziale PEN).</p>
    <p class="small muted" style="margin:0">Instalacja na terenie budowy – wymagania PN-HD 60364-7-704. Datę następnego badania ustal według przepisów i ustaleń z kierownikiem budowy (krok „Orzeczenie”).</p></div>`:''}
   <div class="card"><h3>Wykonawca i przyrząd</h3>
   <label class="f"><span>Pomiary wykonał</span><select onchange="pickWyk(this.value)">${S.wykonawcy.map(w=>`<option value="${w.id}" ${W(p).id===w.id?'selected':''}>${esc(w.osoba||'(bez nazwy)')}${w.firma?' – '+esc(w.firma):''}</option>`).join('')}</select></label>
