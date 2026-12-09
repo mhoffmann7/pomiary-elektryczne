@@ -33,7 +33,8 @@ function protocolModel(p){
   H('Oględziny instalacji');
   T(['Lp.','Czynności podlegające oględzinom','Wymagania wg norm','Ocena'], oglItems(p).map((it,i)=>{ const a=p.ogl[it.k]||{};
     const ph=(a.photos||[]).length?' (fot. '+a.photos.map(x=>photoNum(p,x)).join(', ')+')':'';
-    return [String(i+1), it.q+(a.uwaga?'\nUwaga: '+a.uwaga:'')+ph, it.n, a.v==='tak'?'spełnia wymagania':a.v==='nie'?{text:'nie spełnia',neg:true}:a.v==='nd'?'nie dotyczy':'–']; }), {nameCol:1});
+    const sub=subSummary(it.k,a);
+    return [String(i+1), it.q+(sub?'\n'+sub:'')+(a.uwaga?'\nUwaga: '+a.uwaga:'')+ph, it.n, a.v==='tak'?'spełnia wymagania':a.v==='nie'?{text:'nie spełnia',neg:true}:a.v==='nd'?'nie dotyczy':'–']; }), {nameCol:1});
 
   H('Badanie ciągłości przewodów ochronnych i połączeń wyrównawczych');
   if(cigTryb(p)==='zs') Pp(`Ciągłość przewodów ochronnych w obwodach potwierdzono pomiarem impedancji pętli zwarcia i badaniem wyłączników RCD (pkt ${n+3} i ${n+4}). Pomiarowi poddano połączenia wyrównawcze.`);

@@ -1,4 +1,4 @@
-const APP_VERSION='1.3.1';
+const APP_VERSION='1.4.0';
 /* =========================================================
    MAKIETA – aplikacja do protokołów z pomiarów instalacji
    Dane trzymane lokalnie w przeglądarce (bez serwera).
@@ -325,6 +325,40 @@ function evEtap(o,key){
 function badge(e){ return `<span class="badge b-${e.s==='none'?'none':e.s}">${e.s==='ok'?'✓ ':e.s==='bad'?'✗ ':''}${esc(e.t)}</span>`; }
 
 /* ---------------- kompletność kroków ---------------- */
+/* podpunkty oględzin: urządzenie do odłączania rozdzielnicy budowlanej */
+const OGL_SUB = {
+  rb2: {
+    rodzaje: ['Rozłącznik / wyłącznik główny','Wyłącznik RCD (4P/2P) na wejściu','Wyłącznik nadprądowy na wejściu','Wyłącznik główny zestawu ZK-RB','Inny'],
+    checks: [
+      {k:'c1', t:'Aparat przystosowany do odłączania izolacyjnego (symbol odłącznika lub karta katalogowa)', rec:'zastosować aparat przystosowany do odłączania izolacyjnego'},
+      {k:'c2', t:'Odcina wszystkie przewody czynne, łącznie z N (4P przy zasilaniu 3-fazowym, 2P przy 1-fazowym)', rec:'zastosować aparat odłączający wszystkie przewody czynne (wraz z N)'},
+      {k:'c3', t:'Pierwszy aparat za wejściem zasilania rozdzielnicy', rec:'umieścić urządzenie do odłączania bezpośrednio na wejściu zasilania rozdzielnicy'},
+      {k:'c4', t:'Możliwość zablokowania w położeniu otwartym (blokada kłódkowa na aparat lub obudowa zamykana na klucz/kłódkę)', rec:'zastosować blokadę kłódkową na aparat lub obudowę zamykaną na klucz/kłódkę'},
+      {k:'c5', t:'Zabezpieczenie zwarciowe przed RCD zgodne z danymi producenta wyłącznika (RCD bez członu nadprądowego)', rec:'sprawdzić i dostosować zabezpieczenie zwarciowe przed RCD do danych producenta', when:a=>/RCD/.test(a.rodzaj||'')}
+    ]
+  }
+};
+function subChecks(k,a){ const d=OGL_SUB[k]; return d ? d.checks.filter(c=>!c.when||c.when(a)) : []; }
+function subSummary(k,a){ // tekst do protokołu
+  const d=OGL_SUB[k]; if(!d) return '';
+  const ch=subChecks(k,a), bad=ch.filter(c=>(a.sub||{})[c.k]==='nie'), ok=ch.filter(c=>(a.sub||{})[c.k]==='tak');
+  if(!a.rodzaj && !bad.length && !ok.length) return '';
+  let t='Urządzenie do odłączania: '+(a.rodzaj||'nie określono')+'.';
+  if(bad.length) t+=' Niespełnione: '+bad.map(c=>c.t.replace(/ \(.*\)$/,'').toLowerCase()).join('; ')+'.';
+  else if(ok.length===ch.length) t+=' Spełnione wszystkie sprawdzane warunki.';
+  return t;
+}
+function setSub(k,ck,v){
+  const p=P(); const a=p.ogl[k]=p.ogl[k]||{}; a.sub=a.sub||{};
+  if(ck==='rodzaj') a.rodzaj=v; else a.sub[ck]=v;
+  const ch=subChecks(k,a), ans=ch.map(c=>a.sub[c.k]);
+  if(ans.every(x=>x)){ // ocena i uwaga wynikają z podpunktów (ręczna zmiana nadal możliwa)
+    const bad=ch.filter(c=>a.sub[c.k]==='nie');
+    a.v = bad.length ? 'nie' : 'tak';
+    if(!a.uwaga || a.uwagaAuto){ a.uwaga = bad.length ? 'Zalecenie: '+bad.map(c=>c.rec).join('; ')+'.' : ''; a.uwagaAuto=true; }
+  }
+  save(); render();
+}
 function oglItems(p){
   return OGLEDZINY.filter(i=> i.heat ? p.obwody.some(o=>o.typ==='ogrz') : i.rb ? (p.szablon==='rb' && (!i.tncs || p.uklad==='TN-C-S')) : (p.oglPelny || i.base));
 }
@@ -710,7 +744,12 @@ function vOgl(p){
     return `<div class="card ogl-item"><div class="q"><span class="lp">${i+1}</span>${esc(it.q)}</div><div class="norm">${esc(it.n)}</div>
       <div class="row"><div class="seg grow">${segb('tak','Tak')}${segb('nie','Nie')}${segb('nd','N/d')}</div>
       <button class="cam" aria-label="Dodaj zdjęcie do punktu ${i+1}" onclick="addPhotoOgl('${it.k}')">${ico('img')}</button></div>
-      ${a.v==='nie'?`<label class="f" style="margin:10px 0 0"><span>Opis usterki (trafi do „Uwag i wniosków”)</span><textarea oninput="setOgl('${it.k}','uwaga',this.value,true)">${esc(a.uwaga)}</textarea></label>`:''}
+      ${OGL_SUB[it.k]?`<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
+        <label class="f"><span>Co pełni funkcję odłącznika</span><select onchange="setSub('${it.k}','rodzaj',this.value)"><option value="">– wybierz –</option>${OGL_SUB[it.k].rodzaje.map(r=>`<option ${a.rodzaj===r?'selected':''}>${esc(r)}</option>`).join('')}</select></label>
+        ${subChecks(it.k,a).map(c=>{ const v=(a.sub||{})[c.k]; return `<div style="margin-bottom:8px"><div class="small" style="margin-bottom:4px">${esc(c.t)}</div>
+          <div class="seg"><button class="${v==='tak'?'on-tak':''}" aria-pressed="${v==='tak'}" onclick="setSub('${it.k}','${c.k}','tak')">Tak</button><button class="${v==='nie'?'on-nie':''}" aria-pressed="${v==='nie'}" onclick="setSub('${it.k}','${c.k}','nie')">Nie</button></div></div>`; }).join('')}
+        <p class="small muted" style="margin:0">Po odpowiedzi na wszystkie warunki ocena punktu i zalecenie ustawiają się same.</p></div>`:''}
+      ${a.v==='nie'?`<label class="f" style="margin:10px 0 0"><span>Opis usterki (trafi do „Uwag i wniosków”)</span><textarea oninput="setOgl('${it.k}','uwaga',this.value,true);P().ogl['${it.k}'].uwagaAuto=false">${esc(a.uwaga)}</textarea></label>`:''}
       ${(a.photos||[]).length?`<div class="thumbs">${a.photos.map(pid=>thumb(pid)).join('')}</div>`:''}</div>`;
   }).join('');
   return `<h2>Oględziny instalacji</h2><p class="lead">Wykonywane przed próbami (PN-HD 60364-6, pkt 6.4.2). Przy każdym punkcie: Tak / Nie / Nie dotyczy, opcjonalnie zdjęcie.</p>
