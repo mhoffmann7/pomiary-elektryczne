@@ -1,9 +1,9 @@
 /* Service worker: aplikacja działa bez internetu.
    Przy każdej nowej wersji zmień CACHE (np. pomiary-v1.0.1). */
-const CACHE = 'pomiary-v1.4.0';
+const CACHE = 'pomiary-v1.5.0';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest',
-  'css/app.css', 'js/app.js', 'js/export.js',
+  'css/app.css', 'js/app.js', 'js/export.js', 'js/pv.js',
   'vendor/pdfmake.min.js', 'vendor/vfs_fonts.js', 'vendor/docx.min.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'
 ];

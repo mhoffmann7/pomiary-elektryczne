@@ -18,7 +18,9 @@ function protocolModel(p){
       ...(g?[{text:'pomiar grupowy: '+g.nazwa, colSpan:pairs3.length}]:o.izoMet==='zw'?[{text:IZO_ZW[o.typ]+': '+val((o.izo||{})[IZO_ZW[o.typ]]), colSpan:pairs3.length}]:pairs3.map(k=>val((o.izo||{})[k]))), ev(evIzo(o,p))]; }), {wide:true, nameCol:2});
 
   B.push({t:'title', text:'PROTOKÓŁ NR '+(p.nr||'…')});
-  B.push({t:'sub', text: p.szablon==='rb'
+  B.push({t:'sub', text: p.szablon==='pv'
+    ? 'z kontroli stanu technicznego i badań instalacji fotowoltaicznej\nzgodnie z PN-HD 60364-6:2016, PN-HD 60364-7-712 i PN-EN 62446-1'
+    : p.szablon==='rb'
     ? 'z kontroli stanu technicznego i badań instalacji elektrycznej rozdzielnicy budowlanej (teren budowy)\nzgodnie z PN-HD 60364-6:2016 „Sprawdzanie” i PN-HD 60364-7-704'
     : 'z kontroli stanu technicznego i badań instalacji elektrycznej do 1 kV\nzgodnie z PN-HD 60364-6:2016 „Sprawdzanie”'});
   T(null,[
@@ -83,6 +85,7 @@ function protocolModel(p){
   if(p.uzNd||!p.uz.length) Pp('Nie dotyczy.');
   else T(['Lp.','Symbol','Metoda','R [Ω]','R wym. [Ω]','Ocena'], p.uz.map((u,i)=>[String(i+1),u.sym,u.met||'',val(u.r),val(u.lim),ev(evUz(u))]), {nameCol:2});
 
+  pvModel(p,B,H,Pp,T,val,ev);
   const grz=p.obwody.filter(o=>o.typ==='ogrz');
   if(grz.length){ H('Karta pomiarów przewodów grzejnych');
     grz.forEach(o=>{ const g=grzParams(o), gr=o.grz||{};

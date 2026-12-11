@@ -1,4 +1,4 @@
-const APP_VERSION='1.4.0';
+const APP_VERSION='1.5.0';
 /* =========================================================
    MAKIETA – aplikacja do protokołów z pomiarów instalacji
    Dane trzymane lokalnie w przeglądarce (bez serwera).
@@ -49,6 +49,14 @@ const OGLEDZINY = [
   {k:'rb6', rb:1, q:'Oznakowanie rozdzielnicy: schemat, opis obwodów i zabezpieczeń, znaki ostrzegawcze, dane osoby odpowiedzialnej.', n:'PN-HD 60364-5-51 rozdz. 514'},
   {k:'rb8', rb:1, tncs:1, q:'Układ TN-C-S: rozdział przewodu PEN na PE i N w rozdzielnicy (zacisk/szyna PEN), połączenie PE z uziomem, brak ponownego połączenia N z PE za punktem rozdziału, oznaczenie PEN (zielono-żółty z niebieskimi końcówkami).', n:'PN-HD 60364-5-54; PN-HD 60364-5-51 p. 514.3'},
   {k:'rb7', rb:1, q:'Połączenie zacisku ochronnego rozdzielnicy z uziomem; stan przewodu uziemiającego i zacisków.', n:'PN-HD 60364-5-54'},
+  {k:'pv1', pv:1, q:'Moduły PV i konstrukcja wsporcza bez uszkodzeń, mocowania zgodne z instrukcją producenta; konstrukcja połączona z układem wyrównawczym, jeśli wymaga tego projekt.', n:'PN-HD 60364-7-712'},
+  {k:'pv2', pv:1, q:'Przewody DC przeznaczone do instalacji PV, chronione przed uszkodzeniami mechanicznymi i promieniowaniem UV, prowadzone tak, by ograniczyć pętle indukcyjne.', n:'PN-HD 60364-7-712'},
+  {k:'pv3', pv:1, q:'Złącza DC tego samego typu i producenta po obu stronach połączenia, prawidłowo zaciśnięte i zabezpieczone.', n:'PN-HD 60364-7-712; PN-EN 62446-1'},
+  {k:'pv4', pv:1, q:'Rozłącznik DC przeznaczony do prądu stałego (napięcie i prąd stringów, kategoria DC); w obudowie wspólnej z obwodami AC – wydzielona i oznakowana część DC.', n:'PN-HD 60364-7-712; PN-EN 62446-1'},
+  {k:'pv5', pv:1, q:'Ograniczniki przepięć po stronie DC i AC – dobór i montaż zgodne z projektem (jeśli wymagane).', n:'PN-HD 60364-7-712; PN-HD 60364-5-53'},
+  {k:'pv6', pv:1, q:'Zabezpieczenia nadprądowe stringów (bezpieczniki gPV) – zastosowane, jeśli wymaga tego liczba stringów równoległych i dane modułów.', n:'PN-HD 60364-7-712'},
+  {k:'pv7', pv:1, q:'Oznakowanie: ostrzeżenie o dwóch źródłach zasilania przy złączu i rozdzielnicy, oznaczenie rozłączników DC i AC, schemat instalacji PV.', n:'PN-HD 60364-7-712; PN-EN 62446-1'},
+  {k:'pv8', pv:1, q:'Falownik zamontowany zgodnie z instrukcją (wentylacja, dostęp); konfiguracja stringów zgodna z danymi wejściowymi falownika (maks. napięcie i prąd).', n:'PN-EN 62446-1'},
   {k:'grz', heat:1, q:'Ogrzewanie elektryczne: montaż zgodnie z instrukcją producenta (ekran przewodu grzejnego połączony z PE, czujnik temperatury, regulator, RCD ≤ 30 mA).', n:'Instrukcja montażu producenta'}
 ];
 
@@ -74,6 +82,7 @@ const STEPS = [
   {id:'zs', t:'Pętla zwarcia'},
   {id:'rcd', t:'RCD'},
   {id:'uz', t:'Uziemienie'},
+  {id:'pv', t:'PV – DC', cond:p=>pvOn(p)},
   {id:'grz', t:'Ogrzewanie', cond:p=>p.obwody.some(o=>o.typ==='ogrz'), free:true},
   {id:'orz', t:'Orzeczenie'},
   {id:'pdf', t:'Protokół'}
@@ -360,7 +369,7 @@ function setSub(k,ck,v){
   save(); render();
 }
 function oglItems(p){
-  return OGLEDZINY.filter(i=> i.heat ? p.obwody.some(o=>o.typ==='ogrz') : i.rb ? (p.szablon==='rb' && (!i.tncs || p.uklad==='TN-C-S')) : (p.oglPelny || i.base));
+  return OGLEDZINY.filter(i=> i.heat ? p.obwody.some(o=>o.typ==='ogrz') : i.rb ? (p.szablon==='rb' && (!i.tncs || p.uklad==='TN-C-S')) : i.pv ? pvOn(p) : (p.oglPelny || i.base));
 }
 function stepStatus(id,p){
   const ob=p.obwody;
@@ -376,6 +385,7 @@ function stepStatus(id,p){
     case 'rcd': { const m=p.rcd.filter(r=>evRcd(r).s==='none'||evRcd(r).s==='warn').length; return {done:m===0, missing:m, unit:'wyłączników'}; }
     case 'uz': { if(p.uzNd) return {done:true,missing:0}; const m=p.uz.length?p.uz.filter(u=>!filled(u.r)).length:1; return {done:m===0, missing:m, unit:'pomiarów'}; }
     case 'grz': { let m=0; ob.filter(o=>o.typ==='ogrz').forEach(o=>ETAPY.filter(e=>e[2]).forEach(([k])=>{ const e=((o.grz||{}).etapy||{})[k]||{}; if(!filled(e.r)||!filled(e.iso)) m++; })); return {done:m===0, missing:m, unit:'etapów pomiarów'}; }
+    case 'pv': return pvStatus(p);
     case 'orz': return {done:!!p.orzeczenie, missing:p.orzeczenie?0:1, unit:''};
     case 'pdf': return {done:false, missing:0};
   }
@@ -487,6 +497,7 @@ function copyProt(id){
   const src=S.protocols.find(x=>x.id===id); const c=JSON.parse(JSON.stringify(src)); const today=new Date().toISOString().slice(0,10);
   Object.assign(c,{id:uid(), nr:nextNumber(today), data:today, nastepne:addYear(today), created:Date.now(), step:'dane', skipped:[], uwagi:'', orzeczenie:'', photos:[], ogl:{}, rodzaj:'Okresowe', pogoda:'', wyk:wykSnap(wykDef())});
   (c.izoGr||[]).forEach(g=>g.izo={});
+  if(c.pv){ (c.pv.stringi||[]).forEach(x=>{ x.pol=''; x.voc=''; x.isc=''; x.isoP=''; x.isoM=''; x.isoZw=''; }); c.pv.funk={}; c.pv.g=''; c.pv.tmod=''; }
   c.obwody.forEach(o=>{ o.izo={}; o.cig=''; o.zs=''; (o.pkt||[]).forEach(x=>x.zs=''); o.photos=[]; if(o.grz){ o.grz.etapy={}; o.grz.photos=[]; } });
   c.rcd.forEach(r=>['t1a','t1b','t5a','t5b','ia','iab','uc','half','test'].forEach(k=>delete r[k]));
   c.uz.forEach(u=>u.r=''); (c.wyr||[]).forEach(w=>w.r='');
@@ -498,9 +509,10 @@ function createProt(){
   modal(`<h3>Nowy protokół</h3><p class="small muted" style="margin-top:0">Wybierz rodzaj – szablon wstawia typowe obwody, wyłączniki i punkty oględzin, które potem zmienisz.</p>
    <button class="btn block" style="margin-bottom:8px;justify-content:flex-start;text-align:left" onclick="closeModal();createProtOf('')"><span><b>Instalacja w budynku</b><br><span class="small muted">pusty protokół</span></span></button>
    <button class="btn block" style="margin-bottom:8px;justify-content:flex-start;text-align:left" onclick="closeModal();createProtOf('rb')"><span><b>Rozdzielnica budowlana (plac budowy)</b><br><span class="small muted">gniazda 230/400 V, RCD, uziemienie RB, oględziny wg PN-HD 60364-7-704</span></span></button>
+   <button class="btn block" style="margin-bottom:8px;justify-content:flex-start;text-align:left" onclick="closeModal();createProtOf('pv')"><span><b>Instalacja fotowoltaiczna (PV)</b><br><span class="small muted">obwód AC falownika + strona DC: stringi, Voc, Isc, izolacja, próby funkcjonalne (PN-EN 62446-1)</span></span></button>
    <button class="btn ghost block" onclick="closeModal()">Anuluj</button>`);
 }
-function createProtOf(kind){ const p= kind==='rb' ? rbProtocol() : newProtocol(); S.protocols.push(p); S.cur=p.id; save(); view={name:'wizard'}; render(); }
+function createProtOf(kind){ const p= kind==='rb' ? rbProtocol() : kind==='pv' ? pvProtocol() : newProtocol(); S.protocols.push(p); S.cur=p.id; save(); view={name:'wizard'}; render(); }
 function rbProtocol(){
   const p=newProtocol();
   Object.assign(p,{szablon:'rb', uklad:'', adres:'', rbNr:'', rbTyp:'', rbZasilanie:''});
@@ -579,7 +591,7 @@ function refreshStepper(){ const el=document.getElementById('stepper'); if(el) e
 function renderWizard(p){
   const steps=visibleSteps(p); if(!steps.find(s=>s.id===p.step)) p.step='dane';
   const idx=steps.findIndex(s=>s.id===p.step);
-  const body = ({dane:vDane, obwody:vObwody, ogl:vOgl, cig:vCig, izo:vIzo, zs:vZs, rcd:vRcd, uz:vUz, grz:vGrz, orz:vOrz, pdf:vPdf})[p.step](p);
+  const body = ({dane:vDane, obwody:vObwody, ogl:vOgl, cig:vCig, izo:vIzo, zs:vZs, rcd:vRcd, uz:vUz, pv:vPv, grz:vGrz, orz:vOrz, pdf:vPdf})[p.step](p);
   const prev = idx>0 ? `<button class="btn" onclick="stepBy(-1)">Wstecz</button>` : `<button class="btn" onclick="goHome()">Lista</button>`;
   const next = idx<steps.length-1 ? `<button class="btn pri" onclick="stepBy(1)">Dalej: ${steps[idx+1].t}</button>` : `<button class="btn pri" onclick="goHome()">Zakończ</button>`;
   return topbar(p.adres||'Nowy protokół', `Krok ${idx+1}/${steps.length}: ${steps[idx].t}`, 'goHome()') +
@@ -640,6 +652,7 @@ function vDane(p){
   ${sel('uklad','Układ sieci',['TN-C-S','TN-S','TN-C','TT','IT'])}
   ${sel('rodzaj','Rodzaj pomiarów',['Odbiorcze (powykonawcze)','Okresowe','Po modernizacji / rozbudowie'])}
   ${f('pogoda','Pogoda','np. słonecznie, sucho')}</div>
+  <label class="card toggle"><input type="checkbox" ${pvOn(p)?'checked':''} onchange="pvData().on=this.checked;save();render()"> Instalacja zawiera fotowoltaikę (PV) – dodaj krok „PV – strona DC” i punkty oględzin PV</label>
   ${p.szablon==='rb'?`<div class="card"><h3>Rozdzielnica budowlana</h3>${f('rbNr','Oznaczenie / nr fabryczny rozdzielnicy','np. RB-1, nr 12345')}${f('rbTyp','Producent i typ rozdzielnicy')}${f('rbZasilanie','Zasilanie rozdzielnicy','np. ze złącza ZK-1, przewód H07RN-F 5×16')}
    <p class="small muted" style="margin:0 0 6px">Wybierz układ sieci powyżej (TN-S lub TN-C-S – przy TN-C-S w oględzinach pojawi się punkt o rozdziale PEN).</p>
    <p class="small muted" style="margin:0">Instalacja na terenie budowy – wymagania PN-HD 60364-7-704. Datę następnego badania ustal według przepisów i ustaleń z kierownikiem budowy (krok „Orzeczenie”).</p></div>`:''}
@@ -763,7 +776,7 @@ function setOgl(k,f,v,noRender){ const p=P(); p.ogl[k]=p.ogl[k]||{}; p.ogl[k][f]
 function oglRestTak(){ const p=P(); oglItems(p).forEach(i=>{ if(!(p.ogl[i.k]||{}).v){ p.ogl[i.k]=p.ogl[i.k]||{}; p.ogl[i.k].v='tak'; } }); save(); render(); }
 
 /* ---------------- krok: ciągłość ---------------- */
-const WYR_PRESETS = ['GSW – rura wodociągowa','GSW – rura gazowa','GSW – instalacja c.o.','GSW – uziom fundamentowy / otok','GSW – konstrukcja stalowa','Łazienka – miejscowe połączenie wyrównawcze','Kuchnia – zlew / rury','Kotłownia – kocioł / rury'];
+const WYR_PRESETS = ['Konstrukcja PV – połączenie wyrównawcze','GSW – rura wodociągowa','GSW – rura gazowa','GSW – instalacja c.o.','GSW – uziom fundamentowy / otok','GSW – konstrukcja stalowa','Łazienka – miejscowe połączenie wyrównawcze','Kuchnia – zlew / rury','Kotłownia – kocioł / rury'];
 function vCig(p){
   const tryb=cigTryb(p); p.wyr=p.wyr||[];
   const obRows=p.obwody.map(o=>`<div class="card"><div class="row" style="margin-bottom:8px"><span class="sym">${esc(o.sym)}</span><span class="grow">${esc(o.nazwa)}<span class="small muted" style="display:block">${o.typ==='ogrz'?'PE + ekran (oplot) przewodu grzejnego':esc(o.rozdz)}</span></span><span id="ev-cig-${o.id}">${badge(evCig(o,p))}</span></div>
@@ -1005,7 +1018,7 @@ function rbRcdIssues(p){ // PN-HD 60364-7-704: gniazda do 32 A – RCD ≤ 30 mA
   return out;
 }
 function collectFindings(p){
-  const out=[...rbRcdIssues(p)];
+  const out=[...rbRcdIssues(p), ...pvFindings(p)];
   oglItems(p).forEach((it,i)=>{ const a=p.ogl[it.k]||{}; if(a.v==='nie') out.push(`Oględziny p. ${i+1}: ${it.q.replace(/\.$/,'')} – NIE SPEŁNIA${a.uwaga?': '+a.uwaga:''}.`); });
   p.obwody.forEach(o=>{
     if(filled(o.cig) && evCig(o,p).s==='bad') out.push(`${o.sym} ${o.nazwa}: ciągłość PE ${o.cig} Ω – ocena negatywna.`);
