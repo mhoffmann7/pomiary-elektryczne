@@ -1,4 +1,4 @@
-const APP_VERSION='1.5.0';
+const APP_VERSION='1.5.1';
 /* =========================================================
    MAKIETA – aplikacja do protokołów z pomiarów instalacji
    Dane trzymane lokalnie w przeglądarce (bez serwera).
@@ -336,7 +336,22 @@ function badge(e){ return `<span class="badge b-${e.s==='none'?'none':e.s}">${e.
 /* ---------------- kompletność kroków ---------------- */
 /* podpunkty oględzin: urządzenie do odłączania rozdzielnicy budowlanej */
 const OGL_SUB = {
+  pv6: {
+    pytanie:'Zabezpieczenie stringów', label:'Zabezpieczenie stringów',
+    rodzaje: ['Nie wymagane – każdy string na osobnym wejściu MPPT','Nie wymagane – warunek prądu wstecznego spełniony','Bezpieczniki gPV w podstawach bezpiecznikowych','Rozłącznik bezpiecznikowy DC'],
+    okV: a=>/^Nie wymagane/.test(a.rodzaj||'')?'nd':'tak',
+    checks: [
+      {k:'n1', t:'Sprawdzono w karcie modułu dopuszczalny prąd wsteczny („max series fuse”) i liczbę stringów równoległych na wejściu falownika', rec:'sprawdzić konieczność zabezpieczenia stringów na podstawie danych modułu i konfiguracji', when:a=>/^Nie wymagane/.test(a.rodzaj||'')},
+      {k:'f1', t:'Wkładki typu gPV (PN-EN 60269-6)', rec:'zastosować wkładki gPV przeznaczone do instalacji PV', when:a=>!!a.rodzaj && !/^Nie wymagane/.test(a.rodzaj)},
+      {k:'f2', t:'Napięcie znamionowe wkładek i podstaw ≥ maksymalnego Voc stringu w najniższej temperaturze', rec:'dobrać wkładki i podstawy na maksymalne napięcie stringu', when:a=>!!a.rodzaj && !/^Nie wymagane/.test(a.rodzaj)},
+      {k:'f3', t:'Prąd znamionowy wkładki dobrany do Isc stringu i nie większy niż „max series fuse” z karty modułu', rec:'dobrać prąd wkładek do danych modułu', when:a=>!!a.rodzaj && !/^Nie wymagane/.test(a.rodzaj)},
+      {k:'f4', t:'Zabezpieczone oba bieguny (+ i −) – generator nieuziemiony', rec:'zabezpieczyć oba bieguny stringu', when:a=>!!a.rodzaj && !/^Nie wymagane/.test(a.rodzaj)},
+      {k:'f5', t:'Obudowa IP65, odporna na UV, II klasy ochronności, zamykana lub chroniona przed dostępem osób postronnych', rec:'zastosować obudowę zewnętrzną IP65 odporną na UV, II klasy, zamykaną', when:a=>!!a.rodzaj && !/^Nie wymagane/.test(a.rodzaj)},
+      {k:'f6', t:'Oznakowanie „PV – DC, nie otwierać pod obciążeniem” (podstawa bezpiecznikowa nie jest rozłącznikiem)', rec:'oznakować podstawy bezpiecznikowe zakazem otwierania pod obciążeniem', when:a=>/podstawach/.test(a.rodzaj||'')}
+    ]
+  },
   rb2: {
+    pytanie:'Co pełni funkcję odłącznika', label:'Urządzenie do odłączania',
     rodzaje: ['Rozłącznik / wyłącznik główny','Wyłącznik RCD (4P/2P) na wejściu','Wyłącznik nadprądowy na wejściu','Wyłącznik główny zestawu ZK-RB','Inny'],
     checks: [
       {k:'c1', t:'Aparat przystosowany do odłączania izolacyjnego (symbol odłącznika lub karta katalogowa)', rec:'zastosować aparat przystosowany do odłączania izolacyjnego'},
@@ -352,8 +367,8 @@ function subSummary(k,a){ // tekst do protokołu
   const d=OGL_SUB[k]; if(!d) return '';
   const ch=subChecks(k,a), bad=ch.filter(c=>(a.sub||{})[c.k]==='nie'), ok=ch.filter(c=>(a.sub||{})[c.k]==='tak');
   if(!a.rodzaj && !bad.length && !ok.length) return '';
-  let t='Urządzenie do odłączania: '+(a.rodzaj||'nie określono')+'.';
-  if(bad.length) t+=' Niespełnione: '+bad.map(c=>c.t.replace(/ \(.*\)$/,'').toLowerCase()).join('; ')+'.';
+  let t=(d.label||'Rozwiązanie')+': '+(a.rodzaj||'nie określono')+'.';
+  if(bad.length) t+=' Niespełnione: '+bad.map(c=>c.t.replace(/ \(.*\)$/,'')).map(x=>x.charAt(0).toLowerCase()+x.slice(1)).join('; ')+'.';
   else if(ok.length===ch.length) t+=' Spełnione wszystkie sprawdzane warunki.';
   return t;
 }
@@ -361,9 +376,9 @@ function setSub(k,ck,v){
   const p=P(); const a=p.ogl[k]=p.ogl[k]||{}; a.sub=a.sub||{};
   if(ck==='rodzaj') a.rodzaj=v; else a.sub[ck]=v;
   const ch=subChecks(k,a), ans=ch.map(c=>a.sub[c.k]);
-  if(ans.every(x=>x)){ // ocena i uwaga wynikają z podpunktów (ręczna zmiana nadal możliwa)
+  if(ch.length && ans.every(x=>x)){ // ocena i uwaga wynikają z podpunktów (ręczna zmiana nadal możliwa)
     const bad=ch.filter(c=>a.sub[c.k]==='nie');
-    a.v = bad.length ? 'nie' : 'tak';
+    a.v = bad.length ? 'nie' : (OGL_SUB[k].okV ? OGL_SUB[k].okV(a) : 'tak');
     if(!a.uwaga || a.uwagaAuto){ a.uwaga = bad.length ? 'Zalecenie: '+bad.map(c=>c.rec).join('; ')+'.' : ''; a.uwagaAuto=true; }
   }
   save(); render();
@@ -758,7 +773,7 @@ function vOgl(p){
       <div class="row"><div class="seg grow">${segb('tak','Tak')}${segb('nie','Nie')}${segb('nd','N/d')}</div>
       <button class="cam" aria-label="Dodaj zdjęcie do punktu ${i+1}" onclick="addPhotoOgl('${it.k}')">${ico('img')}</button></div>
       ${OGL_SUB[it.k]?`<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
-        <label class="f"><span>Co pełni funkcję odłącznika</span><select onchange="setSub('${it.k}','rodzaj',this.value)"><option value="">– wybierz –</option>${OGL_SUB[it.k].rodzaje.map(r=>`<option ${a.rodzaj===r?'selected':''}>${esc(r)}</option>`).join('')}</select></label>
+        <label class="f"><span>${esc(OGL_SUB[it.k].pytanie||'Rozwiązanie')}</span><select onchange="setSub('${it.k}','rodzaj',this.value)"><option value="">– wybierz –</option>${OGL_SUB[it.k].rodzaje.map(r=>`<option ${a.rodzaj===r?'selected':''}>${esc(r)}</option>`).join('')}</select></label>
         ${subChecks(it.k,a).map(c=>{ const v=(a.sub||{})[c.k]; return `<div style="margin-bottom:8px"><div class="small" style="margin-bottom:4px">${esc(c.t)}</div>
           <div class="seg"><button class="${v==='tak'?'on-tak':''}" aria-pressed="${v==='tak'}" onclick="setSub('${it.k}','${c.k}','tak')">Tak</button><button class="${v==='nie'?'on-nie':''}" aria-pressed="${v==='nie'}" onclick="setSub('${it.k}','${c.k}','nie')">Nie</button></div></div>`; }).join('')}
         <p class="small muted" style="margin:0">Po odpowiedzi na wszystkie warunki ocena punktu i zalecenie ustawiają się same.</p></div>`:''}
